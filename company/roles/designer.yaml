@@ -15,7 +15,7 @@ tools:
   - server: gitlab
     allow: [read_file]
     constraints:
-      repos: [VX-Anh/aico-office, VX-Anh/linh-hoa-vien]
+      repos: [VX-Anh/aico-office, VX-Anh/linh-hoa-vien, VX-Anh/qidian-toolkits]
 max_risk: L1
 limits:
   max_iterations: 40
