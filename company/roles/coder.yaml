@@ -2,6 +2,7 @@ id: coder
 department: engineering
 reports_to: tech_lead
 worker: cli
+summary: "Coder: sửa code theo kế hoạch đã duyệt, chạy build/test của repo và sửa tới khi qua; viết test tái hiện lỗi trước khi sửa."
 # Agent con của các phòng provider, theo thứ tự ưu tiên; sửa code trong bản sao repo tại worker.
 workers: [claude, codex, cursor]
 model: coder-model

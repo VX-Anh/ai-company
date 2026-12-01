@@ -38,6 +38,7 @@ from aico.agents import (
     LlmAgentRunner,
     LlmAnalyst,
     LlmPlanner,
+    LlmPlanReviewer,
     LlmSettings,
     PreviewSettings,
     RemotePreviewer,
@@ -109,6 +110,10 @@ def check_repo_policies(company: Company, settings: Settings) -> None:
         {w for pol in policies.values() for names in pol.workers.values() for w in names}
         - set(settings.workers)
     )
+    if any(pol.plan_review for pol in policies.values()) and (
+        "plan_reviewer" not in company.roles or not settings.workers
+    ):
+        raise RuntimeError("repo_policies bật plan_review nhưng không có vai/worker plan_reviewer")
     if missing:
         raise RuntimeError(
             f"repo_policies dùng worker chưa cấu hình trong AICO_WORKERS: {', '.join(missing)}"
@@ -368,6 +373,12 @@ async def build_container(settings: Settings) -> AsyncIterator[Container]:
             label_review_rounds={RESEARCH_LABEL: RESEARCH_REVIEW_ROUNDS} if research_on else {},
             label_scopes={RESEARCH_LABEL: (CARDS_DIR,)} if research_on else {},
             step_runner=step_runner,
+            # Reviewer kế hoạch chỉ chạy cho repo bật plan_review (repo_policies của SOP).
+            plan_reviewer=(
+                LlmPlanReviewer(cli_agents)
+                if cli_agents is not None and "plan_reviewer" in company.roles
+                else None
+            ),
         )
 
         async def preview_ticket(ticket_id: str, site: bool) -> dict[str, Any]:

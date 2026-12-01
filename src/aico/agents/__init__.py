@@ -12,6 +12,7 @@ from aico.agents.llm_agent import (
     LlmAgentRunner,
     LlmAnalyst,
     LlmPlanner,
+    LlmPlanReviewer,
     LlmSettings,
     ticket_block,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "LlmAgentRunner",
     "LlmAnalyst",
     "LlmPlanner",
+    "LlmPlanReviewer",
     "LlmSettings",
     "PreviewError",
     "PreviewSettings",

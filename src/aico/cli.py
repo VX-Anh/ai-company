@@ -229,6 +229,34 @@ async def _serve(settings: Settings) -> None:
                     await t
 
 
+def _export_claude(args: argparse.Namespace) -> int:
+    from aico import claude_export
+
+    try:
+        company = load_company(Path(args.company))
+        bundle = claude_export.render(company, args.project)
+        out = Path(args.out)
+        if not out.is_dir():
+            print(f"LỖI: không có thư mục {out}", file=sys.stderr)
+            return 1
+        if args.check:
+            problems = claude_export.check(bundle, out)
+            for line in problems:
+                print(line, file=sys.stderr)
+            print("OK: khớp" if not problems else f"LỆCH: {len(problems)} chỗ, chạy lại export")
+            return 1 if problems else 0
+        plan = claude_export.apply(bundle, out, force=args.force)
+    except (RegistryError, claude_export.ExportError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    for line in bundle.report:
+        print(line)
+    for line in plan.kept:
+        print(f"GIỮ: {line}")
+    print(f"OK: ghi {len(plan.write)} file, xoá {len(plan.delete)} file")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="aico")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -236,6 +264,14 @@ def main(argv: list[str] | None = None) -> int:
     check = sub.add_parser("check-config", help="kiểm tra thư mục company/")
     check.add_argument("path", nargs="?", default="company")
     sub.add_parser("serve", help="chạy API, model relay, runner, intake, đồng bộ Jira")
+    exp = sub.add_parser(
+        "export-claude", help="sinh subagent Claude Code từ vai trong company/ cho một repo"
+    )
+    exp.add_argument("--project", required=True, help="repo, vd VX-Anh/element-slayder")
+    exp.add_argument("--out", required=True, help="thư mục gốc bản sao repo đích")
+    exp.add_argument("--company", default="company", help="thư mục company/")
+    exp.add_argument("--check", action="store_true", help="chỉ báo chỗ lệch, không ghi")
+    exp.add_argument("--force", action="store_true", help="ghi đè cả file của export đã bị sửa tay")
     guard = sub.add_parser(
         "check-selfimprove", help="kiểm PR tự cải tiến (nhánh rnd/*) chỉ sửa prompt/workers/limits"
     )
@@ -287,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"OK: {len(company.roles)} vai trò, {len(company.sops)} SOP")
         return 0
+    if args.cmd == "export-claude":
+        return _export_claude(args)
     if args.cmd == "check-selfimprove":
         from aico.rnd.guardrails import check as check_selfimprove
 

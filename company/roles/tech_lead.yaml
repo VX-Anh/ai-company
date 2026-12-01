@@ -2,6 +2,7 @@ id: tech_lead
 department: engineering
 reports_to: chief_of_staff
 worker: cli
+summary: "Tech Lead: đọc code và tài liệu của repo, lập kế hoạch kỹ thuật cho một việc (các bước, file cần sửa, cách kiểm tra); không sửa code."
 # Worker subscription theo thứ tự ưu tiên; bận hoặc lỗi thì chuyển worker sau.
 # TODO: chốt worker nào làm Tech Lead.
 workers: [claude, codex, cursor]

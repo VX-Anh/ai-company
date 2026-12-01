@@ -24,6 +24,7 @@ from aico.core import (
     ApprovalKind,
     Artifact,
     Decision,
+    RepoPolicy,
     SopSpec,
     Ticket,
     TicketRisk,
@@ -41,6 +42,7 @@ from aico.orchestrator.ports import (
     FileChange,
     ItemCoder,
     Planner,
+    PlanReviewer,
     Previewer,
     Reviewer,
     StepRunError,
@@ -112,6 +114,13 @@ class Deps:
     # Máy build chạy build/test của repo cho kiểm tra `checks` của cổng trước review; None thì
     # không chạy kiểm tra đó.
     step_runner: StepRunner | None = None
+    # Reviewer máy chấm kế hoạch (bước review_plan) cho repo bật plan_review trong repo_policies.
+    plan_reviewer: PlanReviewer | None = None
+
+    def policy_for(self, ticket: Ticket) -> RepoPolicy | None:
+        """Luật riêng của repo chứa ticket (repo_policies của SOP này), hoặc None."""
+        project = resolve_project(ticket, self.default_project)
+        return self.sop.repo_policies.get(project) if project else None
 
     def role(self, step: str) -> str:
         return self.sop.steps[step]
@@ -220,10 +229,19 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
     async def plan(s: TicketState) -> dict[str, Any]:
         tid = s["ticket_id"]
         requirements = s.get("requirements", "")
+        from_review = bool(s.get("plan_from_review"))
         # Yêu cầu của BA hiện trên /events một lần, ở lần lập kế hoạch đầu.
         data = {"requirements": requirements} if requirements and not s["plan_rounds"] else None
-        await deps.tickets.transition(tid, S.PLANNED, actor=deps.role("plan"), data=data)
+        if not from_review:  # lập lại theo reviewer máy: ticket vẫn ở PLANNED, không ghi lại
+            await deps.tickets.transition(tid, S.PLANNED, actor=deps.role("plan"), data=data)
         ticket = await deps.tickets.get(tid)
+        policy = deps.policy_for(ticket)
+        review_on = bool(policy and policy.plan_review)
+        if review_on and deps.plan_reviewer is None:
+            return {
+                "escalation_reason": "repo bật plan_review (repo_policies) nhưng aico chưa "
+                "cấu hình reviewer kế hoạch (vai plan_reviewer)"
+            }
         try:
             text = await deps.planner.plan(ticket, s.get("plan_feedback") or None, requirements)
         except BudgetExhausted as exc:
@@ -231,13 +249,46 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
         except AgentUnavailable as exc:
             return {"escalation_reason": f"lập kế hoạch: không worker nào làm được: {exc}"}
         work = parse_work_plan(text, deps.item_roles_for(ticket))
-        return {
+        update: dict[str, Any] = {
             "plan": text,
-            "plan_rounds": s.get("plan_rounds", 0) + 1,
             "work_items": [item.to_dict() for item in work.items],
             "architecture": work.architecture or "",
             "plan_notes": list(work.notes),
+            "plan_from_review": False,
+            "plan_review_on": review_on,
+            "require_plan_approval": bool(policy and policy.require_plan_approval),
         }
+        if not from_review:
+            # Lượt kế hoạch mới (lần đầu, hoặc người duyệt trả về): reviewer máy chấm lại từ vòng 1.
+            update["plan_rounds"] = s.get("plan_rounds", 0) + 1
+            update["plan_review_rounds"] = 0
+            update["plan_review"] = {}
+        return update
+
+    async def review_plan(s: TicketState) -> dict[str, Any]:
+        tid = s["ticket_id"]
+        assert deps.plan_reviewer is not None  # plan() đã escalate khi thiếu
+        ticket = await deps.tickets.get(tid)
+        try:
+            result = await deps.plan_reviewer.review_plan(
+                ticket, s["plan"], s.get("requirements", "")
+            )
+        except BudgetExhausted as exc:
+            return {"escalation_reason": f"review kế hoạch hết ngân sách: {exc}"}
+        except AgentUnavailable as exc:
+            return {"escalation_reason": f"review kế hoạch: không worker nào làm được: {exc}"}
+        rounds = s.get("plan_review_rounds", 0) + 1
+        review = {"round": rounds, "verdict": result.verdict, "notes": result.notes}
+        await deps.tickets.record(tid, "plan_review", actor=PLAN_REVIEW_ROLE, data=review)
+        update: dict[str, Any] = {"plan_review_rounds": rounds, "plan_review": review}
+        if result.verdict != "APPROVE" and rounds < limits.max_plan_review_rounds:
+            update["plan_from_review"] = True
+            update["plan_feedback"] = (
+                f"Reviewer kế hoạch (vòng {rounds}) kết luận {result.verdict}. Sửa kế hoạch theo "
+                "các phát hiện dưới đây; phát hiện nào không nhận thì ghi lý do trong kế hoạch.\n"
+                f"{result.notes}"
+            )
+        return update
 
     async def approve_plan(s: TicketState) -> dict[str, Any]:
         # Chạy lại từ đầu khi resume: không đặt side effect trước interrupt().
@@ -250,6 +301,9 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
                 "plan": s["plan"],
                 "requirements": s.get("requirements", ""),
                 "work_items": s.get("work_items", []),
+                # Kết luận reviewer máy (repo bật plan_review): người duyệt thấy cùng kế hoạch.
+                "plan_review": s.get("plan_review") or {},
+                "plan_review_warning": _plan_review_warning(s.get("plan_review") or {}),
                 "deadline_hours": limits.approval_deadline_hours,
             }
         )
@@ -860,10 +914,26 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
     def route_analyze(s: TicketState) -> str:
         return "escalate" if s.get("escalation_reason") else "plan"
 
+    def approval_or_code(s: TicketState) -> str:
+        # Ticket rủi ro low bỏ duyệt kế hoạch, trừ khi repo buộc duyệt; ticket chạy lại (eval) luôn
+        # bỏ duyệt vì không bao giờ merge.
+        if s["risk"] == "low" and (s.get("eval") or not s.get("require_plan_approval")):
+            return "code"
+        return "approve_plan"
+
     def route_plan(s: TicketState) -> str:
         if s.get("escalation_reason"):
             return "escalate"
-        return "code" if s["risk"] == "low" else "approve_plan"
+        if s.get("plan_review_on"):
+            return "review_plan"
+        return approval_or_code(s)
+
+    def route_plan_review(s: TicketState) -> str:
+        if s.get("escalation_reason"):
+            return "escalate"
+        if s.get("plan_from_review"):
+            return "plan"
+        return approval_or_code(s)
 
     def route_code(s: TicketState) -> str:
         return "escalate" if s.get("escalation_reason") else "gate"
@@ -916,6 +986,7 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
         ("triage", triage),
         ("analyze", analyze),
         ("plan", plan),
+        ("review_plan", review_plan),
         ("approve_plan", approve_plan),
         ("code", code),
         ("gate", gate),
@@ -930,7 +1001,10 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
     g.add_edge(START, "triage")
     g.add_edge("triage", "analyze")
     g.add_conditional_edges("analyze", route_analyze, ["plan", "escalate"])
-    g.add_conditional_edges("plan", route_plan, ["code", "approve_plan", "escalate"])
+    g.add_conditional_edges("plan", route_plan, ["code", "review_plan", "approve_plan", "escalate"])
+    g.add_conditional_edges(
+        "review_plan", route_plan_review, ["plan", "code", "approve_plan", "escalate"]
+    )
     g.add_conditional_edges("approve_plan", route_plan_approval, ["code", "plan", "escalate"])
     g.add_conditional_edges("code", route_code, ["gate", "escalate"])
     g.add_conditional_edges("gate", route_gate, ["review", "code", "escalate"])
@@ -941,6 +1015,20 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
     g.add_edge("escalate", END)
     g.add_edge("finish", END)
     return g
+
+
+PLAN_REVIEW_ROLE = "plan_reviewer"
+
+
+def _plan_review_warning(review: dict[str, Any]) -> str:
+    """Cảnh báo cho người duyệt khi reviewer máy chưa APPROVE sau số vòng tối đa."""
+    verdict = review.get("verdict")
+    if not verdict or verdict == "APPROVE":
+        return ""
+    return (
+        f"Reviewer kế hoạch vẫn kết luận {verdict} sau {review.get('round')} vòng: đọc phát hiện "
+        "trước khi duyệt."
+    )
 
 
 def _escalation_reason(s: TicketState, sop: SopSpec) -> str:

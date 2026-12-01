@@ -9,7 +9,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 
 from aico.core import Ticket
-from aico.core.specs import PrereviewGateSpec
+from aico.core.specs import PrereviewGateSpec, SopSpec
 from aico.governance import ApprovalStore, InMemoryApprovalStore, InMemoryAuditLog
 from aico.governance.verify import verify_merge_approval
 from aico.orchestrator import (
@@ -21,7 +21,15 @@ from aico.orchestrator import (
     StaticPlanner,
     build_fix_ticket,
 )
-from aico.orchestrator.ports import Analyst, Coder, Planner, Previewer, Reviewer, StepRunner
+from aico.orchestrator.ports import (
+    Analyst,
+    Coder,
+    Planner,
+    PlanReviewer,
+    Previewer,
+    Reviewer,
+    StepRunner,
+)
 from aico.orchestrator.runner import NewTicketGate
 from aico.registry import Company
 from aico.tickets import InMemoryTicketStore, TicketStore
@@ -89,6 +97,8 @@ def make_harness(
     new_ticket_gate: NewTicketGate | None = None,
     prereview_gate: PrereviewGateSpec | None = None,
     step_runner: Callable[[ToolGateway], StepRunner] | None = None,
+    plan_reviewer: PlanReviewer | None = None,
+    sop: SopSpec | None = None,
 ) -> Harness:
     tickets = tickets or InMemoryTicketStore()
     approvals = approvals or InMemoryApprovalStore()
@@ -112,7 +122,7 @@ def make_harness(
     if wrap_client is not None:
         client = wrap_client(client)
     gateway = ToolGateway(company, Guard(company.policy, approvals), client, audit)
-    sop = company.sop("fix_ticket")
+    sop = sop or company.sop("fix_ticket")
     if prereview_gate is not None:  # test đổi cấu hình cổng trước review mà không sửa company/
         sop = sop.model_copy(update={"prereview_gate": prereview_gate})
     deps = Deps(
@@ -136,6 +146,7 @@ def make_harness(
         label_review_rounds=label_review_rounds or {},
         label_scopes=label_scopes or {},
         step_runner=step_runner(gateway) if step_runner is not None else None,
+        plan_reviewer=plan_reviewer,
     )
     graph = build_fix_ticket(deps).compile(checkpointer=checkpointer or InMemorySaver())
     runner = Runner(

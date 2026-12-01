@@ -15,6 +15,7 @@ from aico.core.models import (
 )
 from aico.core.projects import FALLBACK_PROJECT, effective_default_project, resolve_project
 from aico.core.specs import (
+    ClaudeExportSpec,
     Department,
     ModelPrice,
     OrgSpec,
@@ -38,6 +39,7 @@ __all__ = [
     "resolve_project",
     "ActionLevel",
     "Approval",
+    "ClaudeExportSpec",
     "ApprovalKind",
     "Artifact",
     "Decision",

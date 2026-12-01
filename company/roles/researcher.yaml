@@ -2,6 +2,7 @@ id: researcher
 department: rnd
 reports_to: research_lead
 worker: cli
+summary: "Researcher: nghiên cứu trên web và trong repo, viết kết quả có nguồn (URL, ngày) vào tài liệu nghiên cứu."
 # Hồi cứu nội bộ (ticket nhãn retro): đọc lịch sử ticket do aico gom sẵn, đề xuất quy tắc mới.
 # Ticket tài liệu (nhãn docs): nghiên cứu trên web, viết vào docs/research/ của repo.
 # Ticket nghiên cứu (nhãn research, Phòng R&D): viết thẻ tri thức trong VX-Anh/aico-knowledge.

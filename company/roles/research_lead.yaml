@@ -2,6 +2,7 @@ id: research_lead
 department: rnd
 reports_to: chief_of_staff
 worker: cli
+summary: "Research Lead: chia một câu hỏi nghiên cứu thành các việc nhỏ có phạm vi và tiêu chí hoàn thành; không tự nghiên cứu."
 # Trưởng Phòng R&D: đọc mục lục kho tri thức, chia câu hỏi nghiên cứu (nhãn research) thành đầu
 # việc viết thẻ cho researcher. Không lên web, không viết thẻ.
 workers: [claude, codex]

@@ -56,6 +56,8 @@ class RoleSpec(_Spec):
     model: str | None = None
     allowed_models: tuple[str, ...] = ()
     prompt: str | None = None
+    # Một câu mô tả vai (`description` khi sinh subagent Claude Code); None = câu đầu prompt.
+    summary: str | None = None
     tools: tuple[ToolGrant, ...] = ()
     max_risk: ActionLevel = ActionLevel.L0
     budget: RoleBudget | None = None
@@ -86,6 +88,9 @@ class OrgSpec(_Spec):
 
 class SopLimits(_Spec):
     max_plan_rounds: int = Field(default=2, ge=1)
+    # Số vòng reviewer máy (plan_reviewer) chấm kế hoạch trước khi đưa người duyệt; đếm riêng với
+    # max_plan_rounds (số lần người duyệt trả kế hoạch về).
+    max_plan_review_rounds: int = Field(default=2, ge=1)
     max_review_rounds: int = Field(default=3, ge=1)
     max_test_rounds: int = Field(default=2, ge=1)
     max_merge_attempts: int = Field(default=2, ge=1)
@@ -171,6 +176,12 @@ class RepoPolicy(_Spec):
 
     workers: dict[str, tuple[str, ...]] = {}
     claude_model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]+$")
+    # Bước `review_plan`: vai plan_reviewer chấm kế hoạch (tối đa max_plan_review_rounds vòng, kết
+    # luận CHANGES/REJECT thì Tech Lead sửa) trước khi kế hoạch tới người duyệt.
+    plan_review: bool = False
+    # Mọi ticket của repo đều chờ người duyệt kế hoạch, kể cả rủi ro low (vốn đi thẳng sang code).
+    # Ticket chạy lại của R&D (eval) vẫn bỏ duyệt như cũ: nó không bao giờ merge.
+    require_plan_approval: bool = False
 
     @field_validator("workers")
     @classmethod
@@ -190,6 +201,17 @@ class SopSpec(_Spec):
     prereview_gate: PrereviewGateSpec = PrereviewGateSpec()
     # repo (vd VX-Anh/element-slayder) -> luật riêng của repo đó.
     repo_policies: dict[str, RepoPolicy] = {}
+
+
+class ClaudeExportSpec(_Spec):
+    """Cấu hình bộ đồng bộ vai aico -> subagent Claude Code (`company/claude_export.yaml`).
+
+    Không phải SOP: không đổi luồng ticket của aico, không vào dấu vân tay canary.
+    `projects`: repo -> worker theo vai + model Claude khi sinh agent cho repo đó
+    (cùng schema RepoPolicy).
+    """
+
+    projects: dict[str, RepoPolicy] = {}
 
 
 class ModelPrice(_Spec):

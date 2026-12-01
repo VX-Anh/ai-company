@@ -1,0 +1,23 @@
+id: screenwriter
+department: engineering
+reports_to: tech_lead
+worker: cli
+summary: "Biên kịch: giữ cốt truyện có chiều sâu và giọng thoại nhất quán, nghiên cứu xu hướng có nguồn, viết tài liệu cốt truyện và nháp thoại."
+# Chưa nối vào đồ thị ticket của aico (nhãn story, K4 của document/ke-hoach-game-agents.md).
+# Dùng được ngay qua bộ đồng bộ sang Claude Code (aico export-claude).
+workers: [claude]
+web: true
+prompt: prompts/screenwriter.md
+tools:
+  - server: research
+    allow: [fetch_url, verify_quote]
+  - server: gitlab
+    allow: [read_file]
+    constraints:
+      repos: [VX-Anh/element-slayder]
+  - server: knowledge
+    allow: [search_knowledge, get_knowledge]
+max_risk: L0
+limits:
+  max_iterations: 40
+  timeout_minutes: 45

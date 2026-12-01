@@ -1,0 +1,25 @@
+id: plan_reviewer
+department: engineering
+reports_to: tech_lead
+worker: cli
+summary: "Plan Reviewer: chấm kế hoạch trước khi code, kết luận APPROVE, CHANGES hoặc REJECT."
+# Chấm kế hoạch trước khi người duyệt (bước review_plan, chỉ chạy cho repo bật plan_review trong
+# repo_policies của SOP). Ưu tiên phòng khác Tech Lead (claude) để review độc lập; repo có luật
+# riêng (vd game: chỉ codex) thì repo_policies ghi đè danh sách này.
+workers: [codex, cursor, claude]
+prompt: prompts/plan_reviewer.md
+tools:
+  - server: gitlab
+    allow: [read_file]
+    constraints:
+      repos: [VX-Anh/aico-office, VX-Anh/linh-hoa-vien, VX-Anh/ai-trace, VX-Anh/aico-knowledge, VX-Anh/sieu-tien-tri, VX-Anh/qidian-toolkits]
+  # Tri thức đã duyệt của Phòng R&D (tìm, đọc thẻ); không có tool ghi.
+  - server: knowledge
+    allow: [search_knowledge, get_knowledge]
+max_risk: L0
+limits:
+  max_iterations: 40
+  timeout_minutes: 30
+budget:
+  per_ticket_usd: 1
+  monthly_usd: 60

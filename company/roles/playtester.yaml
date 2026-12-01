@@ -1,0 +1,20 @@
+id: playtester
+department: engineering
+reports_to: tech_lead
+worker: cli
+summary: "Trùm chơi game: mở bản game đang xây, chơi thử, chấm điểm và góp ý độ cuốn bằng bằng chứng từ lượt chơi."
+# Chưa nối vào đồ thị ticket của aico (cần tool chạy game qua gateway, K5 của
+# document/ke-hoach-game-agents.md). Dùng được ngay qua bộ đồng bộ sang Claude Code (aico export-claude).
+workers: [claude]
+prompt: prompts/playtester.md
+tools:
+  - server: gitlab
+    allow: [read_file]
+    constraints:
+      repos: [VX-Anh/element-slayder]
+  - server: knowledge
+    allow: [search_knowledge, get_knowledge]
+max_risk: L0
+limits:
+  max_iterations: 40
+  timeout_minutes: 45

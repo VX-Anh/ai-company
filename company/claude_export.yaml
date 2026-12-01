@@ -1,0 +1,14 @@
+# Bộ đồng bộ vai aico -> subagent Claude Code (aico export-claude). Không phải SOP: không đổi luồng ticket
+# của aico, không vào dấu vân tay canary. Luật vận hành của repo trong aico (repo_policies của SOP) để tới
+# mốc K2 của document/ke-hoach-game-agents.md.
+projects:
+  # Luật của owner: "Opus code, Codex review".
+  VX-Anh/element-slayder:
+    workers:
+      tech_lead: [claude]
+      coder: [claude]
+      playtester: [claude]
+      screenwriter: [claude]
+      plan_reviewer: [codex]
+      reviewer: [codex]
+    claude_model: opus

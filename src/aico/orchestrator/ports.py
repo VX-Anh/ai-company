@@ -106,6 +106,23 @@ class Planner(Protocol):
     async def plan(self, ticket: Ticket, feedback: str | None, requirements: str = "") -> str: ...
 
 
+PLAN_VERDICTS = ("APPROVE", "CHANGES", "REJECT")
+
+
+@dataclass(frozen=True)
+class PlanReview:
+    """Kết luận của reviewer máy về một kế hoạch: APPROVE | CHANGES | REJECT, kèm phát hiện."""
+
+    verdict: str
+    notes: str = ""
+
+
+class PlanReviewer(Protocol):
+    async def review_plan(self, ticket: Ticket, plan: str, requirements: str = "") -> PlanReview:
+        """Chấm kế hoạch trước khi người duyệt (vd Codex review plan của repo game)."""
+        ...
+
+
 class Coder(Protocol):
     async def code(self, ticket: Ticket, plan: str, feedback: str | None) -> CodeResult: ...
 

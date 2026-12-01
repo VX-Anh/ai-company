@@ -16,6 +16,14 @@ class TicketState(TypedDict):
     plan_rounds: int
     plan_decision: str
     plan_feedback: str
+    # Bước review_plan (repo bật plan_review): vòng chấm của reviewer máy trong lượt kế hoạch hiện
+    # tại, kết luận gần nhất ({round, verdict, notes}), và cờ "lập lại kế hoạch do reviewer máy"
+    # (không tính vào plan_rounds — số lần người duyệt trả về).
+    plan_review_rounds: int
+    plan_review: dict[str, Any]
+    plan_from_review: bool
+    plan_review_on: bool  # repo của ticket bật plan_review
+    require_plan_approval: bool  # repo của ticket buộc người duyệt kế hoạch kể cả rủi ro low
     code_attempts: int
     branch: str
     mr_iid: int

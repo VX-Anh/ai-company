@@ -14,13 +14,15 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from aico.core import OrgSpec, PolicySpec, RoleSpec, SopSpec
+from aico.core import ClaudeExportSpec, OrgSpec, PolicySpec, RepoPolicy, RoleSpec, SopSpec
 
 REQUIRED_STEPS = {"fix_ticket": ("triage", "plan", "code", "review", "merge")}
 
 # Phần của company/ quyết định hành vi agent; `rnd/watchlist.yaml` chỉ là nguồn dò công nghệ nên
 # không tính (đổi watchlist không được mở một đợt canary mới).
 FINGERPRINT_PARTS = ("org.yaml", "roles", "prompts", "sops", "policies")
+# Cấu hình bộ đồng bộ sang Claude Code: không vào dấu vân tay (không đổi hành vi agent của aico).
+CLAUDE_EXPORT_FILE = "claude_export.yaml"
 FINGERPRINT_SUFFIXES = frozenset({".yaml", ".yml", ".md"})
 
 
@@ -65,6 +67,8 @@ class Company:
     policy: PolicySpec
     # Dấu vân tay nội dung company/ lúc nạp (company_fingerprint); rỗng khi dựng tay trong test.
     sha: str = ""
+    # Bộ đồng bộ sang Claude Code (company/claude_export.yaml, không bắt buộc).
+    claude_export: ClaudeExportSpec = ClaudeExportSpec()
 
     def role(self, role_id: str) -> RoleSpec:
         try:
@@ -186,23 +190,32 @@ def _cross_check(
             owner = policy_owner.setdefault(project, sop.id)
             if owner != sop.id:
                 problems.append(f"{where}: repo {project} đã có repo_policies ở sops/{owner}.yaml")
-        # Tên worker hợp lệ = tên đã dùng ở ít nhất một vai trò (danh sách phòng provider).
-        known_workers = {w for role in roles.values() for w in role.workers}
         for project, repo_policy in sop.repo_policies.items():
-            for role_id, names in repo_policy.workers.items():
-                role = roles.get(role_id)
-                if role is None:
-                    problems.append(f"{where}: repo {project}: vai trò '{role_id}' không tồn tại")
-                    continue
-                if role.worker != "cli":
-                    problems.append(
-                        f"{where}: repo {project}: vai trò '{role_id}' không dùng worker CLI"
-                    )
-                unknown = [n for n in names if n not in known_workers]
-                if unknown:
-                    problems.append(
-                        f"{where}: repo {project}: worker lạ {', '.join(unknown)} cho '{role_id}'"
-                    )
+            if repo_policy.plan_review and "plan_reviewer" not in roles:
+                problems.append(
+                    f"{where}: repo {project} bật plan_review nhưng thiếu vai plan_reviewer"
+                )
+            _check_policy_workers(where, project, repo_policy, roles, problems)
+
+
+def _check_policy_workers(
+    where: str, project: str, policy: RepoPolicy, roles: dict[str, RoleSpec], problems: list[str]
+) -> None:
+    """Worker theo vai của một repo: vai có thật, dùng CLI, tên worker đã biết."""
+    # Tên worker hợp lệ = tên đã dùng ở ít nhất một vai trò (danh sách phòng provider).
+    known_workers = {w for role in roles.values() for w in role.workers}
+    for role_id, names in policy.workers.items():
+        role = roles.get(role_id)
+        if role is None:
+            problems.append(f"{where}: repo {project}: vai trò '{role_id}' không tồn tại")
+            continue
+        if role.worker != "cli":
+            problems.append(f"{where}: repo {project}: vai trò '{role_id}' không dùng worker CLI")
+        unknown = [n for n in names if n not in known_workers]
+        if unknown:
+            problems.append(
+                f"{where}: repo {project}: worker lạ {', '.join(unknown)} cho '{role_id}'"
+            )
 
 
 def load_company(root: str | Path) -> Company:
@@ -212,9 +225,16 @@ def load_company(root: str | Path) -> Company:
     policy = _parse(root / "policies" / "default.yaml", PolicySpec, problems, root)
     roles = _load_dir(root, "roles", RoleSpec, problems)
     sops = _load_dir(root, "sops", SopSpec, problems)
+    export_path = root / CLAUDE_EXPORT_FILE
+    claude_export: ClaudeExportSpec | None = ClaudeExportSpec()
+    if export_path.is_file():
+        claude_export = _parse(export_path, ClaudeExportSpec, problems, root)
     if org is not None and policy is not None:
         _cross_check(root, org, roles, sops, policy, problems)
-    if problems or org is None or policy is None:
+    if claude_export is not None:
+        for project, export_policy in claude_export.projects.items():
+            _check_policy_workers(CLAUDE_EXPORT_FILE, project, export_policy, roles, problems)
+    if problems or org is None or policy is None or claude_export is None:
         raise RegistryError(problems)
     return Company(
         root=root,
@@ -223,4 +243,5 @@ def load_company(root: str | Path) -> Company:
         sops=sops,
         policy=policy,
         sha=company_fingerprint(root),
+        claude_export=claude_export,
     )

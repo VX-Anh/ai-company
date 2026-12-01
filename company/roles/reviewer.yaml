@@ -2,6 +2,7 @@ id: reviewer
 department: engineering
 reports_to: tech_lead
 worker: cli
+summary: "Reviewer: chấm diff/thay đổi theo kế hoạch và luật repo, kết luận ĐẠT hoặc CẦN SỬA."
 # Ưu tiên phòng khác với Coder (claude) để review độc lập.
 workers: [codex, cursor, claude]
 model: reviewer-model

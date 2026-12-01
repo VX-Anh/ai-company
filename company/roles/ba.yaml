@@ -2,6 +2,7 @@ id: ba
 department: office
 reports_to: chief_of_staff
 worker: cli
+summary: "BA: chuyển yêu cầu thành tiêu chí nghiệm thu kiểm được và câu hỏi mở, trước khi lập kế hoạch; không chọn cách làm kỹ thuật."
 # Phân tích yêu cầu trước Tech Lead: user story, tiêu chí nghiệm thu, trường hợp biên. Chỉ đọc repo.
 workers: [claude, codex, cursor]
 prompt: prompts/ba.md
