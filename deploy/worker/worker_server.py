@@ -105,6 +105,10 @@ def build_command(
             cmd.append(f"--tools={CLAUDE_WEB_TOOLS}" if web else CLAUDE_READ_ONLY)
         if system:
             cmd += ["--append-system-prompt", system]
+        model = str(job.get("model") or "")
+        if model:
+            # Luật riêng repo (repo_policies.claude_model), vd "opus": không dùng mặc định.
+            cmd += ["--model", model]
         return cmd, {}
     if kind == "codex":
         cmd = [

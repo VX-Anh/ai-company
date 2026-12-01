@@ -13,11 +13,13 @@ from aico.core.models import (
     TicketStatus,
     utcnow,
 )
+from aico.core.projects import FALLBACK_PROJECT, effective_default_project, resolve_project
 from aico.core.specs import (
     Department,
     ModelPrice,
     OrgSpec,
     PolicySpec,
+    RepoPolicy,
     RiskRule,
     RoleBudget,
     RoleLimits,
@@ -30,7 +32,10 @@ from aico.core.specs import (
 
 __all__ = [
     "TERMINAL_STATUSES",
+    "FALLBACK_PROJECT",
     "WAITING_STATUSES",
+    "effective_default_project",
+    "resolve_project",
     "ActionLevel",
     "Approval",
     "ApprovalKind",
@@ -41,6 +46,7 @@ __all__ = [
     "ModelPrice",
     "OrgSpec",
     "PolicySpec",
+    "RepoPolicy",
     "RiskRule",
     "RoleBudget",
     "RoleLimits",

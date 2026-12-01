@@ -159,6 +159,28 @@ class PrereviewGateSpec(_Spec):
         return value
 
 
+class RepoPolicy(_Spec):
+    """Luật riêng của một repo, ghi đè cấu hình chung của vai trò cho ticket thuộc repo đó.
+
+    `workers`: vai trò -> danh sách worker bắt buộc. Có mục cho vai trò thì job của vai trò đó chỉ
+    chạy trên đúng các worker này, theo đúng thứ tự, không xoay vòng, không xếp theo hạn mức, không
+    rơi sang worker khác khi bận hoặc lỗi (vd repo game: "Opus code, Codex review" là luật của
+    owner, không phải ưu tiên). Vai trò không có mục thì dùng `workers` của vai trò như cũ.
+    `claude_model`: model truyền cho CLI claude (`--model`) ở mọi job của repo này.
+    """
+
+    workers: dict[str, tuple[str, ...]] = {}
+    claude_model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]+$")
+
+    @field_validator("workers")
+    @classmethod
+    def _non_empty_workers(cls, value: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
+        empty = [role for role, names in value.items() if not names]
+        if empty:
+            raise ValueError(f"danh sách worker rỗng cho vai trò: {', '.join(empty)}")
+        return value
+
+
 class SopSpec(_Spec):
     id: str = Field(pattern=_ID_PATTERN)
     department: str
@@ -166,6 +188,8 @@ class SopSpec(_Spec):
     steps: dict[str, str]
     limits: SopLimits = SopLimits()
     prereview_gate: PrereviewGateSpec = PrereviewGateSpec()
+    # repo (vd VX-Anh/element-slayder) -> luật riêng của repo đó.
+    repo_policies: dict[str, RepoPolicy] = {}
 
 
 class ModelPrice(_Spec):

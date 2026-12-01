@@ -289,6 +289,10 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "jobs": _job_stats(jobs),
         "jobs_by_role": _group(jobs, "role"),
         "jobs_by_room": _group(jobs, "room"),
+        # Model được yêu cầu (--model của CLI claude); job không ghi model gộp vào "mặc định".
+        "jobs_by_model": _group(
+            [{**j, "model": j.get("model") or "mặc định"} for j in jobs], "model"
+        ),
         "jobs_by_prompt": _group(
             [{**j, "rp": f"{j.get('role')}@{j.get('prompt_sha')}"} for j in jobs], "rp"
         ),

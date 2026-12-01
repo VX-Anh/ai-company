@@ -168,6 +168,7 @@ def _cross_check(
                         f"{role.max_risk}"
                     )
 
+    policy_owner: dict[str, str] = {}  # repo -> SOP khai báo repo_policies của nó
     for sop in sops.values():
         where = f"sops/{sop.id}.yaml"
         if sop.department not in dept_ids:
@@ -180,6 +181,28 @@ def _cross_check(
                 problems.append(
                     f"{where}: bước '{step}' giao cho vai trò '{role_id}' không tồn tại"
                 )
+        # Một repo chỉ có luật riêng ở một SOP: gộp nhiều SOP thì cái sau ghi đè âm thầm cái trước.
+        for project in sop.repo_policies:
+            owner = policy_owner.setdefault(project, sop.id)
+            if owner != sop.id:
+                problems.append(f"{where}: repo {project} đã có repo_policies ở sops/{owner}.yaml")
+        # Tên worker hợp lệ = tên đã dùng ở ít nhất một vai trò (danh sách phòng provider).
+        known_workers = {w for role in roles.values() for w in role.workers}
+        for project, repo_policy in sop.repo_policies.items():
+            for role_id, names in repo_policy.workers.items():
+                role = roles.get(role_id)
+                if role is None:
+                    problems.append(f"{where}: repo {project}: vai trò '{role_id}' không tồn tại")
+                    continue
+                if role.worker != "cli":
+                    problems.append(
+                        f"{where}: repo {project}: vai trò '{role_id}' không dùng worker CLI"
+                    )
+                unknown = [n for n in names if n not in known_workers]
+                if unknown:
+                    problems.append(
+                        f"{where}: repo {project}: worker lạ {', '.join(unknown)} cho '{role_id}'"
+                    )
 
 
 def load_company(root: str | Path) -> Company:

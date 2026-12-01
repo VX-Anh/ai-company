@@ -47,7 +47,7 @@ from aico.agents import (
 )
 from aico.agents.remote import ExecSettings, RemoteExec
 from aico.api import ApiDeps
-from aico.core import Ticket, utcnow
+from aico.core import Ticket, effective_default_project, utcnow
 from aico.db import create_pool
 from aico.governance import PostgresApprovalStore, PostgresAuditLog
 from aico.intake import GitLabIssuePoller
@@ -80,6 +80,39 @@ from aico.tools import Guard, McpToolClient, ToolGateway, read_whole_file
 from aico.tools.bridge import ToolBridge, create_tool_bridge_app
 
 log = logging.getLogger(__name__)
+
+
+def check_repo_policies(company: Company, settings: Settings) -> None:
+    """Kiểm lúc khởi động luật riêng repo (repo_policies): thiếu điều kiện thì không chạy.
+
+    Luật cố định worker chỉ có nghĩa khi plan/code/review đi qua worker CLI và mọi worker bắt
+    buộc đã được cấu hình — nếu không, ticket của repo đó sẽ âm thầm đi đường khác.
+    """
+    policies = {p: pol for sop in company.sops.values() for p, pol in sop.repo_policies.items()}
+    if not policies:
+        return
+    not_cli = [
+        name
+        for name, value in (
+            ("AICO_PLANNER", settings.planner),
+            ("AICO_CODER", settings.coder),
+            ("AICO_REVIEWER", settings.reviewer),
+        )
+        if value != "cli"
+    ]
+    if not_cli:
+        raise RuntimeError(
+            f"repo_policies ({', '.join(sorted(policies))}) cần worker CLI, nhưng "
+            f"{', '.join(not_cli)} không phải 'cli'"
+        )
+    missing = sorted(
+        {w for pol in policies.values() for names in pol.workers.values() for w in names}
+        - set(settings.workers)
+    )
+    if missing:
+        raise RuntimeError(
+            f"repo_policies dùng worker chưa cấu hình trong AICO_WORKERS: {', '.join(missing)}"
+        )
 
 
 @dataclass(frozen=True)
@@ -172,6 +205,7 @@ async def build_container(settings: Settings) -> AsyncIterator[Container]:
         uses_cli = "cli" in (settings.planner, settings.coder, settings.reviewer)
         if uses_cli and (not settings.workers or not settings.worker_token):
             raise RuntimeError("worker cli cần AICO_WORKERS và AICO_WORKER_TOKEN_FILE")
+        check_repo_policies(company, settings)
         if settings.workers and settings.worker_token:
             worker_client = httpx.AsyncClient()
             exit_stack.push_async_callback(worker_client.aclose)
@@ -188,6 +222,8 @@ async def build_container(settings: Settings) -> AsyncIterator[Container]:
                     knowledge=knowledge.prompt_block if knowledge is not None else None,
                     knowledge_roles=KNOWLEDGE_ROLES,
                     deploy_sha=settings.deploy_sha,
+                    # Cùng repo mặc định với graph (Deps): ticket không ghi project vẫn đúng luật.
+                    default_project=effective_default_project(settings.default_project),
                 ),
                 on_job=lambda ticket_id, data: tickets.record(
                     ticket_id, "job", actor=str(data.get("role") or "aico"), data=data
@@ -321,7 +357,7 @@ async def build_container(settings: Settings) -> AsyncIterator[Container]:
             planner=planner,
             coder=coder,
             reviewer=reviewer,
-            default_project=settings.default_project or "group/pilot-repo",
+            default_project=effective_default_project(settings.default_project),
             item_roles=("coder", "designer"),
             previewer=previewer,
             analyst=analyst,

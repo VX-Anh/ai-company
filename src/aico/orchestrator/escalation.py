@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from aico.core import ApprovalKind, Artifact, Decision, Ticket, TicketStatus
+from aico.core import ApprovalKind, Artifact, Decision, Ticket, TicketStatus, resolve_project
 from aico.governance import ApprovalStore
 from aico.orchestrator.workplan import eval_spec, ticket_refs
 from aico.tickets import TicketStore
@@ -117,7 +117,7 @@ async def retry_push(
     changes: list[dict[str, Any]] = (last.data.get("unpushed_changes") or []) if last else []
     if last is None or not changes:
         raise EscalationError("lần escalate gần nhất không có code chờ đẩy lại")
-    project = ticket.project or default_project
+    project = resolve_project(ticket, default_project)
     if not project:
         raise EscalationError("ticket không có repo")
     branch = ticket_refs(ticket, target_branch).work

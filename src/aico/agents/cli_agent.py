@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 from aico.agents.llm_agent import ticket_block
-from aico.core import Ticket
+from aico.core import RepoPolicy, Ticket, resolve_project
 from aico.llm_relay import TaskTokens
 from aico.orchestrator.ports import (
     NO_CHANGE_ERROR,
@@ -124,6 +124,8 @@ class CliSettings:
     knowledge_roles: tuple[str, ...] = ()
     # Mốc deploy (AICO_COMPANY_SHA) ghi kèm dấu vân tay company/ vào event job; xem company_sha.
     deploy_sha: str | None = None
+    # Repo của ticket không ghi `project` (để tra luật riêng repo_policies của SOP).
+    default_project: str | None = None
 
 
 class CliAgentRunner:
@@ -142,6 +144,16 @@ class CliAgentRunner:
         self._company_sha = company_sha(company.sha, settings.deploy_sha)
         self._client = settings.http_client or httpx.AsyncClient()
         self._ranks: tuple[float, dict[str, int]] = (float("-inf"), {})
+        self._policies: dict[str, RepoPolicy] = {
+            project: policy
+            for sop in company.sops.values()
+            for project, policy in sop.repo_policies.items()
+        }
+
+    def policy_for(self, ticket: Ticket) -> RepoPolicy | None:
+        """Luật riêng của repo chứa ticket (repo_policies của SOP), hoặc None."""
+        project = resolve_project(ticket, self._settings.default_project)
+        return self._policies.get(project) if project else None
 
     async def run(
         self, role_id: str, ticket: Ticket, instruction: str, *, mode: str = "read"
@@ -172,7 +184,11 @@ class CliAgentRunner:
         role = self._company.role(role_id)
         if role.worker != "cli" or not role.workers:
             raise ValueError(f"vai trò '{role_id}' không dùng worker CLI")
-        unknown = [w for w in role.workers if w not in self._settings.workers]
+        policy = self.policy_for(ticket)
+        # Repo có luật riêng cho vai trò: đúng các worker đó, không xoay vòng, không đổi phòng.
+        pinned = policy.workers.get(role_id) if policy is not None else None
+        workers = pinned or role.workers
+        unknown = [w for w in workers if w not in self._settings.workers]
         if unknown:
             raise WorkerUnavailable(f"chưa cấu hình worker: {', '.join(unknown)}")
         timeout = role.limits.timeout_minutes * 60
@@ -194,12 +210,17 @@ class CliAgentRunner:
         }
         if workspace is not None:
             job["workspace"] = workspace
+        if policy is not None and policy.claude_model:
+            job["model"] = policy.claude_model  # worker chỉ dùng cho CLI claude
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
-        k = spread % len(role.workers)
-        order = (*role.workers[k:], *role.workers[:k])
-        ranks = await self._room_ranks()
-        order = worker_order(order, ranks, self._settings.slow_workers if critical else ())
+        if pinned:
+            order = tuple(pinned)
+        else:
+            k = spread % len(workers)
+            order = (*workers[k:], *workers[:k])
+            ranks = await self._room_ranks()
+            order = worker_order(order, ranks, self._settings.slow_workers if critical else ())
         try:
             while True:
                 errors: list[str] = []
@@ -213,7 +234,12 @@ class CliAgentRunner:
                         return {**outcome, "worker": name}
                     if outcome is not None:
                         errors.append(f"{name}: {outcome['error']}")
-                if errors and len(errors) == len(role.workers):
+                if errors and len(errors) == len(workers):
+                    if pinned:
+                        raise WorkerUnavailable(
+                            "worker bắt buộc của repo không chạy được (luật repo_policies, "
+                            "không đổi sang worker khác): " + "; ".join(errors)
+                        )
                     raise WorkerUnavailable("; ".join(errors))
                 if loop.time() + self._settings.busy_wait_seconds > deadline:
                     raise WorkerUnavailable("mọi worker đều bận quá thời gian chờ")
@@ -245,6 +271,8 @@ class CliAgentRunner:
             company_sha=self._company_sha,
         )
         data["knowledge"] = knowledge
+        # Model thật sự yêu cầu (chỉ CLI claude nhận --model); None = mặc định của tài khoản.
+        data["model"] = job.get("model") if room == "claude" else None
         # Số đo thêm không được đè trường chuẩn của bản ghi.
         data.update({k: v for k, v in (extra or {}).items() if k not in data})
         try:

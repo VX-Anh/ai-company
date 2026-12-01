@@ -19,7 +19,17 @@ from typing import Any, cast
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from aico.core import ApprovalKind, Artifact, Decision, SopSpec, Ticket, TicketRisk, TicketStatus
+from aico.core import (
+    FALLBACK_PROJECT,
+    ApprovalKind,
+    Artifact,
+    Decision,
+    SopSpec,
+    Ticket,
+    TicketRisk,
+    TicketStatus,
+    resolve_project,
+)
 from aico.governance import ApprovalStore
 from aico.orchestrator import prereview
 from aico.orchestrator.ports import (
@@ -74,7 +84,7 @@ class Deps:
     planner: Planner
     coder: Coder
     reviewer: Reviewer
-    default_project: str = "group/pilot-repo"
+    default_project: str = FALLBACK_PROJECT
     target_branch: str = "main"
     # Vai trò được giao đầu việc trong kế hoạch có cấu trúc; phần tử đầu là mặc định.
     item_roles: tuple[str, ...] = ("coder",)
@@ -147,7 +157,7 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
 
     async def project_of(ticket_id: str) -> str:
         ticket = await deps.tickets.get(ticket_id)
-        return ticket.project or deps.default_project
+        return resolve_project(ticket, deps.default_project) or deps.default_project
 
     async def triage(s: TicketState) -> dict[str, Any]:
         tid = s["ticket_id"]
@@ -529,7 +539,7 @@ def build_fix_ticket(deps: Deps) -> StateGraph[TicketState]:
             prereview.CHECKS: cfg.checks,
         }
         diff_checks = cfg.deletions != "off" or cfg.outside_owns != "off"
-        project = ticket.project or deps.default_project
+        project = resolve_project(ticket, deps.default_project) or deps.default_project
         refs = ticket_refs(ticket, deps.target_branch)
         items = [WorkItem.from_dict(d) for d in s.get("work_items") or []]
         if (scope := deps.scope_for(ticket)) is not None:
